@@ -64,6 +64,8 @@ build_env() {
 
     export HOSTCC=/usr/bin/clang
     export HOSTCXX=/usr/bin/clang++
+    export CC_FOR_BUILD="$HOSTCC"
+    export CXX_FOR_BUILD="$HOSTCXX"
 
     export PKG_CONFIG_SYSROOT_DIR="$SYSROOT_DIR"
     export PKG_CONFIG_LIBDIR="$SYSROOT_DIR/usr/lib/pkgconfig:$SYSROOT_DIR/usr/share/pkgconfig"

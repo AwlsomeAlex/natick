@@ -5,7 +5,7 @@
 %natick_build %{_build}
 
 %natick_configure \
-    %{?natick_cross:CC="ccache $CC --target=$NATICK_TARGET --sysroot=$NATICK_SYSROOT"} ./configure \\\
+    %{?natick_cross:CC="$NATICK_CROSS_TOOLS/cc" CXX="$NATICK_CROSS_TOOLS/cxx"} ./configure \\\
         %{?natick_cross:--build="%{natick_build}" --host="$NATICK_TARGET"} \\\
         --prefix=%{_prefix} \\\
         --bindir=%{_bindir} \\\
@@ -42,5 +42,5 @@
 %natick_cmake_build cmake --build build
 %natick_cmake_install DESTDIR="%{buildroot}" cmake --install build
 
-%natick_make_build %{make_build}%{?natick_cross: CC="$NATICK_CROSS_TOOLS/cc"}
-%natick_make_destdir %{__make} DESTDIR="%{buildroot}"%{?natick_cross: CC="$NATICK_CROSS_TOOLS/cc"}
+%natick_make_build %{make_build}%{?natick_cross: CC="$NATICK_CROSS_TOOLS/cc" CXX="$NATICK_CROSS_TOOLS/cxx"}
+%natick_make_destdir %{__make} DESTDIR="%{buildroot}"%{?natick_cross: CC="$NATICK_CROSS_TOOLS/cc" CXX="$NATICK_CROSS_TOOLS/cxx"}
