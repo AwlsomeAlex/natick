@@ -12,7 +12,7 @@
 
 Name:           linux
 Version:        7.3.4
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        The Linux kernel
 License:        GPL-2.0-only WITH Linux-syscall-note
 URL:            https://kernel.org
@@ -25,9 +25,16 @@ BuildRequires:  natick-host-pkg-config
 BuildRequires:  natick-host-depmod
 BuildRequires:  natick-host-make
 BuildRequires:  natick-host-ccache
+BuildRequires:  natick-host-rsync
 
 %description
 The Linux kernel
+
+%package headers
+Summary:        Linux kernel headers
+
+%description headers
+Linux kernel headers
 
 %prep
 %autosetup
@@ -78,6 +85,8 @@ rm -f -- "%{buildroot}/lib/modules/$kernel_release/build" \
           "%{buildroot}/lib/modules/$kernel_release/source"
 test -s "%{buildroot}/lib/modules/$kernel_release/modules.dep.bin"
 
+%{linux_make} INSTALL_HDR_PATH="%{buildroot}%{_prefix}" headers_install
+
 install -d "%{buildroot}/usr/lib"
 mv "%{buildroot}/lib/modules" "%{buildroot}/usr/lib/modules"
 rmdir "%{buildroot}/lib"
@@ -87,8 +96,15 @@ rmdir "%{buildroot}/lib"
 /boot/vmlinuz-*
 /boot/config-*
 /boot/System.map-*
-/usr/lib/modules/
+%{_libdir}/modules/
+
+%files headers
+%license COPYING LICENSES/preferred/GPL-2.0 LICENSES/exceptions/Linux-syscall-note
+%{_includedir}/*
 
 %changelog
-* Sun Nov 22 2026 Alexander Barris <alex@awlsome.com> - 7.3.4
+* Sat Nov 28 2026 Alexander Barris <alex@awlsome.com> - 7.3.4-2
+- Export Linux UAPI headers in linux-headers subpackage
+
+* Sun Nov 22 2026 Alexander Barris <alex@awlsome.com> - 7.3.4-1
 - Initial port of linux from BTR to spec file
