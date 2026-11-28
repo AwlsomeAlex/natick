@@ -173,7 +173,7 @@ download_rpm_build_deps() (
         install "${target_requires[@]}" || die "Cannot resolve target BuildRequires: $spec"
 )
 
-# Prepare the sysroot by overlaying dependency RPMs to a temporary directory
+# Populate a fresh sysroot from target dependency RPMs.
 prepare_rpm_sysroot() {
     local rpmfile
     local -a packages=()
@@ -204,8 +204,6 @@ prepare_rpm_sysroot() {
     shopt -u nullglob
     (( ${#packages[@]} )) || die "DNF did not download any target BuildRequires: $spec"
 
-    cp -a --reflink=auto -- "$SYSROOT_DIR/." "$rpm_sysroot/"
-
     # TODO: Have DNF4 install the RPMs? Or just continue to extract them?
     for rpmfile in "${packages[@]}"; do
         rpm2cpio "$rpmfile" | (
@@ -215,7 +213,7 @@ prepare_rpm_sysroot() {
     done
     rm -rf -- "$rpm_sysroot/.rpms"
     SYSROOT_DIR="$rpm_sysroot"
-    echo "[NOTE] RPM sysroot (assembled from RPMs): $SYSROOT_DIR"
+    echo "[NOTE] RPM sysroot (dependency RPMs): $SYSROOT_DIR"
 }
 
 # Verify pkg-config requirements against the prepared target sysroot.
