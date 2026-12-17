@@ -2,6 +2,7 @@
 %bcond init_applets 0
 %bcond kmod_applets 0
 %bcond xz_applets 0
+%bcond ip_applets 0
 
 %global busybox_make %{shrink:
     make ARCH=%{_target_cpu}
@@ -26,6 +27,7 @@ Source0:        https://busybox.net/downloads/busybox-%{version}.tar.bz2
 Source1:        disable-init-applets.sed
 Source2:        disable-kmod-applets.sed
 Source3:        disable-xz-applets.sed
+Source4:        disable-ip-applets.sed
 Patch0:         0001-tc-guard-obsolete-cbq.patch
 Patch1:         0002-detect-clang-with-compiler-arguments.patch
 
@@ -64,6 +66,10 @@ sed -i -f "%{SOURCE2}" .config
 %if %{without xz_applets}
 sed -i -f "%{SOURCE3}" .config
 %endif
+# 'ip'-related things are delivered by iproute2
+%if %{without ip_applets}
+sed -i -f "%{SOURCE4}" .config
+%endif
 
 %{busybox_make} oldconfig
 
@@ -98,6 +104,9 @@ done < applets.list
 /usr/sbin/*
 
 %changelog
+* Sun Nov 29 2026 Alexander Barris <alex@awlsome.com> - 1.38.0-3
+- Disable ip applet by default
+
 * Thu Nov 26 2026 Alexander Barris <alex@awlsome.com> - 1.38.0-2
 - Disable init, kernel module, and XZ/LZMA applets by default; build switches to re-enable
 
