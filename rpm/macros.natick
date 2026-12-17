@@ -1,4 +1,4 @@
-# natickOS cross-build policy
+# natickOS build-system helpers
 %natick_cross_debug_package %{nil}
 
 # Autoconf build-machine triple

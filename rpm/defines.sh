@@ -6,7 +6,7 @@ if [[ -z "$natick_rpm_macro_path" ]]; then
     return 1
 fi
 natick_rpm_defs=(
-    --macros "$natick_rpm_macro_path:$natick_rpm_dir/macros.natick"
+    --macros "$natick_rpm_macro_path:$natick_rpm_dir/macros.natick:$natick_rpm_dir/macros.natick.flags"
     --define 'dist .natick'
     --define '_prefix /usr'
     --define '_exec_prefix %{_prefix}'

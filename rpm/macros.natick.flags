@@ -1,0 +1,24 @@
+# natickOS userspace compiler and linker policy
+
+# Compiler optimizations
+%natick_optflags -O2 -pipe -g
+
+# Compiler hardening
+%natick_hardening_cflags -fstack-protector-strong
+
+# Debugging & profiling
+%natick_traceflags -fno-omit-frame-pointer
+
+# Combined userspace flags
+%natick_cflags %{natick_optflags} %{natick_hardening_cflags} %{natick_traceflags}
+%natick_cxxflags %{natick_cflags}
+
+# Linker policy
+%natick_build_id_flag -Wl,--build-id=sha1
+%natick_ldflags %{natick_build_id_flag} -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack
+
+%natick_set_build_flags \
+    unset CFLAGS CPPFLAGS CXXFLAGS LT_SYS_LIBRARY_PATH; \
+    export LDFLAGS="%{natick_build_id_flag}"; \
+    %{!?natick_no_userspace_flags:export CFLAGS="%{natick_cflags}" CXXFLAGS="%{natick_cxxflags}" CPPFLAGS="" LDFLAGS="%{natick_ldflags}";} \
+    export PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR="$NATICK_SYSROOT" PKG_CONFIG_LIBDIR="$NATICK_SYSROOT/usr/lib/pkgconfig:$NATICK_SYSROOT/usr/share/pkgconfig";
