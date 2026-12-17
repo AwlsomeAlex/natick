@@ -172,12 +172,15 @@ llvm_build() {
           -DLLVM_ENABLE_LIBCXX=OFF \
           -DLLVM_ENABLE_LIBEDIT=OFF \
           -DLLVM_ENABLE_LIBXML2=OFF \
-          -DLLVM_ENABLE_ZLIB=OFF \
-          -DLLVM_ENABLE_ZSTD=OFF \
+          -DLLVM_ENABLE_ZLIB=ON \
+          -DLLVM_ENABLE_ZSTD=ON \
+          -DLLVM_BUILD_LLVM_DYLIB=ON \
+          -DLLVM_LINK_LLVM_DYLIB=ON \
           -DCLANG_DEFAULT_CXX_STDLIB=libc++ \
           -DCLANG_DEFAULT_RTLIB=compiler-rt \
           -DCLANG_DEFAULT_UNWINDLIB=libunwind \
           -DCLANG_DEFAULT_LINKER=lld \
+          -DCLANG_DEFAULT_PIE_ON_LINUX=ON \
           || die "Clang/LLVM configuration failed"
 
     echo "[....] Building Clang/LLVM...."
