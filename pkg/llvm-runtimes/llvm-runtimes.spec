@@ -74,6 +74,7 @@ link_flags="${LDFLAGS:+$LDFLAGS }--rtlib=compiler-rt --unwindlib=none"
     -DCMAKE_SHARED_LINKER_FLAGS="$link_flags" \
     -DCMAKE_MODULE_LINKER_FLAGS="$link_flags" \
     -DLIBCXX_HAS_MUSL_LIBC=ON \
+    -DLIBCXX_HARDENING_MODE=fast \
     -DLIBCXX_CXX_ABI=libcxxabi \
     -DLIBCXX_USE_COMPILER_RT=ON \
     -DLIBCXX_INSTALL_MODULES=OFF \
