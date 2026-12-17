@@ -8,8 +8,17 @@ arch=${NATICK_TARGET%%-*}
 # to stay generic and support both native and cross compilation
 write_compiler_wrapper() {
     local name=$1 compiler=$2
-    printf '#!/bin/bash\nexec ccache %q %q %q "$@"\n' \
-        "$compiler" "--target=$NATICK_TARGET" "--sysroot=$NATICK_SYSROOT" > "$directory/$name"
+    local -a flags=("--target=$NATICK_TARGET" "--sysroot=$NATICK_SYSROOT")
+
+    # Plain C shouldn't require libunwind by default
+    if [[ "$name" == cc ]]; then
+        flags+=(--start-no-unused-arguments --unwindlib=none --end-no-unused-arguments)
+    fi
+    {
+       printf '#!/bin/bash\nexec ccache'
+       printf ' %q' "$compiler" "${flags[@]}"
+       printf ' "$@"\n'
+    } > "$directory/$name"
     chmod 755 -- "$directory/$name"
 }
 

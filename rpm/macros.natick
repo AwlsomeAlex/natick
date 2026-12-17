@@ -18,7 +18,7 @@
 # build.sh in cross mode supplies machine files and compiler wrappers
 %natick_meson \
     %{?natick_cross:bash "$NATICK_CROSS_HELPER" meson &&} meson setup build \\\
-        --buildtype=release \\\
+        --buildtype=release -Doptimization=2 \\\
         --prefix=%{_prefix} \\\
         --bindir=%{_bindir} \\\
         --sbindir=%{_sbindir} \\\
@@ -32,6 +32,8 @@
 %natick_cmake \
     %{?natick_cross:bash "$NATICK_CROSS_HELPER" cmake &&} cmake -S . -B build -G Ninja \\\
         -DCMAKE_BUILD_TYPE=Release \\\
+        -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \\\
+        -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \\\
         -DCMAKE_INSTALL_PREFIX=%{_prefix} \\\
         -DCMAKE_INSTALL_LIBDIR=%{_libdir} \\\
         -DCMAKE_INSTALL_INCLUDEDIR=%{_includedir} \\\

@@ -1,3 +1,6 @@
+# Omit userspace compilation optimization/flags
+%global natick_no_userspace_flags 1
+
 Name:           musl
 Version:        1.2.6
 Release:        2%{?dist}

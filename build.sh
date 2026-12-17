@@ -248,8 +248,13 @@ check_rpm_outputs() {
 prepare_rpm_environment() {
     build_env
     export NATICK_TARGET="$TARGET" NATICK_TOOLCHAIN="$TOOLCHAIN_DIR" NATICK_SYSROOT="$SYSROOT_DIR"
-    # Set target pkg-config paths in RPM phase scripts
-    args+=(--define 'set_build_flags unset CFLAGS CPPFLAGS CXXFLAGS LT_SYS_LIBRARY_PATH; export LDFLAGS=-Wl,--build-id=sha1 PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR="$NATICK_SYSROOT" PKG_CONFIG_LIBDIR="$NATICK_SYSROOT/usr/lib/pkgconfig:$NATICK_SYSROOT/usr/share/pkgconfig";' \
+
+    local phase_flags='unset CFLAGS CPPFLAGS CXXFLAGS LT_SYS_LIBRARY_PATH; export LDFLAGS=-Wl,--build-id=sha1;'
+    phase_flags+=' %{!?natick_no_userspace_flags:export CFLAGS="-O2 -pipe -g -fstack-protector-strong -fno-omit-frame-pointer";'
+    phase_flags+=' export CXXFLAGS="$CFLAGS" CPPFLAGS="" LDFLAGS="$LDFLAGS -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack";}'
+    # Set target pkg-config paths in RPM phase scripts, even for opt-out specs.
+    phase_flags+=' export PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR="$NATICK_SYSROOT" PKG_CONFIG_LIBDIR="$NATICK_SYSROOT/usr/lib/pkgconfig:$NATICK_SYSROOT/usr/share/pkgconfig";'
+    args+=(--define "set_build_flags $phase_flags" \
         --define '__brp_ldconfig %{nil}' \
         --define "__strip $STRIP" --define "__objdump $OBJDUMP")
 

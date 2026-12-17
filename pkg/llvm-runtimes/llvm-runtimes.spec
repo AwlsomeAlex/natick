@@ -69,7 +69,7 @@ link_flags="${LDFLAGS:+$LDFLAGS }--rtlib=compiler-rt --unwindlib=none"
 %natick_cmake \
     -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx" \
     -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF \
-    -DCMAKE_CXX_FLAGS="-nostdlib++" \
+    -DCMAKE_CXX_FLAGS="${CXXFLAGS:+$CXXFLAGS }-nostdlib++" \
     -DCMAKE_EXE_LINKER_FLAGS="$link_flags" \
     -DCMAKE_SHARED_LINKER_FLAGS="$link_flags" \
     -DCMAKE_MODULE_LINKER_FLAGS="$link_flags" \

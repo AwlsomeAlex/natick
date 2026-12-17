@@ -5,6 +5,9 @@
 %global kbuild_arch arm64
 %endif
 
+# Omit userspace compilation optimization/flags
+%global natick_no_userspace_flags 1
+
 %define linux_make %{shrink:env -u PKG_CONFIG_SYSROOT_DIR -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH \
     %{__make} ARCH=%{kbuild_arch} LOCALVERSION= \
     %{?natick_cross:LLVM="$NATICK_TOOLCHAIN/bin/" CC="ccache $CC" HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX"} \
