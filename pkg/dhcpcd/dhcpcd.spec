@@ -1,10 +1,11 @@
 Name:           dhcpcd
-Version:        10.5.2
+Version:        10.5.3
 Release:        1%{?dist}
 Summary:        DHCP and DHCPv6 client daemon
 License:        BSD-2-Clause
 URL:            https://roy.marples.name/projects/dhcpcd
 Source0:        https://github.com/NetworkConfiguration/dhcpcd/releases/download/v%{version}/dhcpcd-%{version}.tar.xz
+Source1:        dhcpcd.conf
 
 BuildRequires:  natick-host-make
 BuildRequires:  natick-host-ccache
@@ -20,7 +21,7 @@ Configures network interfaces using DHCP, DHCPv6, and IPv6 Router Advertisements
 %autosetup -p1
 
 %build
-# TODO: --enable-privsep (priviledge separation with dedicated user)
+# FIXME: --enable-privsep (priviledge separation with dedicated user)
 # TODO: --with-libpcap
 %{?natick_cross:CC="$NATICK_CROSS_TOOLS/cc"} \
     sh ./configure \
@@ -37,12 +38,14 @@ Configures network interfaces using DHCP, DHCPv6, and IPv6 Router Advertisements
 %install
 %make_install
 
-# TODO: dhcpcd service for finit
+install -D -m 0644 "%{SOURCE1}" \
+    "%{buildroot}%{_sysconfdir}/finit.d/available/dhcpcd.conf"
 
 %files
 %license LICENSE
 %{_sbindir}/dhcpcd
 %config(noreplace) %{_sysconfdir}/dhcpcd.conf
+%config(noreplace) %{_sysconfdir}/finit.d/available/dhcpcd.conf
 %{_libdir}/dhcpcd/
 %{_libexecdir}/dhcpcd-run-hooks
 %{_libexecdir}/dhcpcd-hooks/
@@ -53,5 +56,9 @@ Configures network interfaces using DHCP, DHCPv6, and IPv6 Router Advertisements
 %{_mandir}/man8/dhcpcd-run-hooks.8*
 
 %changelog
+* Fri Dec 18 2026 Alexander Barris <alex@awlsome.com> - 10.5.3-1
+- Update to 10.5.3
+- Add dhcpcd finit service
+
 * Sun Nov 29 2026 Alexander Barris <alex@awlsome.com> - 10.5.2-1
 - Initial natickOS package of dhcpcd
