@@ -1,6 +1,6 @@
 Name:           finit
 Version:        4.17
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Init and service supervisor for natickOS
 License:        MIT
 URL:            https://github.com/troglobit/finit
@@ -14,6 +14,7 @@ Patch2:         0003-preserve-boot-console.patch
 BuildRequires:  natick-host-make
 BuildRequires:  natick-host-ccache
 BuildRequires:  natick-host-pkg-config
+BuildRequires:  linux-headers
 BuildRequires:  pkgconfig(libite) >= 2.6.1
 BuildRequires:  pkgconfig(libuev) >= 2.4.1
 Requires:       /usr/sbin/syslogd
@@ -58,6 +59,7 @@ rm -f -- "%{buildroot}%{_docdir}/finit/LICENSE"
 install -D -m 0644 "%{SOURCE1}" "%{buildroot}%{_sysconfdir}/finit.conf"
 install -D -m 0644 "%{SOURCE2}" "%{buildroot}%{_sysconfdir}/finit.d/logging.conf"
 install -d -m 0755 "%{buildroot}%{_sysconfdir}/finit.d/available" \
+                   "%{buildroot}%{_sysconfdir}/finit.d/enabled" \
                    "%{buildroot}%{_sharedstatedir}/finit"
 
 %files
@@ -69,6 +71,7 @@ install -d -m 0755 "%{buildroot}%{_sysconfdir}/finit.d/available" \
 %dir %{_sysconfdir}/finit.d
 %config(noreplace) %{_sysconfdir}/finit.d/logging.conf
 %dir %{_sysconfdir}/finit.d/available
+%dir %{_sysconfdir}/finit.d/enabled
 %dir %{_sharedstatedir}/finit
 
 %{_libdir}/finit/
@@ -92,5 +95,9 @@ install -d -m 0755 "%{buildroot}%{_sysconfdir}/finit.d/available" \
 %{_includedir}/finit/
 
 %changelog
+* Fri Dec 18 2026 Alexander Barris <alex@awlsome.com> - 4.17-2
+- Include Linux kernel headers as build time dependency
+- Fix missing enabled directory for finit services
+
 * Sun Nov 22 2026 Alexander Barris <alex@awlsome.com> - 4.17-1
 - Initial port of finit from BTR to spec file
