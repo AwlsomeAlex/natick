@@ -1,5 +1,5 @@
 Name:           xz
-Version:        5.8.4
+Version:        5.8.5
 Release:        1%{?dist}
 Summary:        XZ Utils
 License:        0BSD
@@ -45,28 +45,8 @@ Headers, the linker symlink, and pkg-config metadata for liblzma.
 
 %make_build
 
-#./configure \
-#    --build="%{natick_build}" \
-#    --host="$NATICK_TARGET" \
-#    --prefix=%{_prefix} \
-#    --libdir=%{_libdir} \
-#    --sysconfdir=%{_sysconfdir} \
-#    --localstatedir=%{_localstatedir} \
-#    --disable-scripts \
-#    --disable-doc \
-#    --disable-static \
-#    --disable-nls \
-#    --enable-shared \
-#    CC="ccache $CC --target=$NATICK_TARGET --sysroot=$NATICK_SYSROOT" \
-#    AR="$AR" \
-#    RANLIB="$RANLIB" \
-#    STRIP="$STRIP"
-
-#make %{?_smp_mflags}
-
 %install
 %make_install
-#make DESTDIR="%{buildroot}" install-strip
 rm -f -- "%{buildroot}%{_libdir}/liblzma.la"
 
 %files
@@ -103,5 +83,8 @@ rm -f -- "%{buildroot}%{_libdir}/liblzma.la"
 %{_libdir}/pkgconfig/liblzma.pc
 
 %changelog
+* Fri Dec 18 2026 Alexander Barris <alex@awlsome.com> - 5.8.5-1
+- Update to 5.8.5
+
 * Thu Nov 26 2026 Alexander Barris <alex@awlsome.com> - 5.8.4-1
 - Initial natickOS package of xz (xz-lzma, liblzma and liblzma-devel)
