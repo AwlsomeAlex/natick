@@ -1,5 +1,5 @@
 Name:           llvm-runtimes
-Version:        23.1.6
+Version:        23.1.8
 Release:        1%{?dist}
 Summary:        LLVM C++ runtime libraries
 License:        Apache-2.0 WITH LLVM-exception
@@ -135,5 +135,9 @@ rm -f -- "%{buildroot}%{_libdir}/libc++experimental.a"
 %{_libdir}/libunwind.so
 
 %changelog
+* Wed Dec 16 2026 Alexander Barris <alex@awlsome.com> - 23.1.8-1
+- Update to 23.1.8
+- Enable libc++ hardening (fast mode)
+
 * Sat Nov 28 2026 Alexander Barris <alex@awlsome.com> - 23.1.6-1
 - Initial natickOS package of llvm-runtimes (libcxx, libcxx-devel, libcxxabi, libcxxabi-devel, libunwind, libunwind-devel)
