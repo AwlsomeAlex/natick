@@ -1,10 +1,10 @@
 Name:           kmod
-Version:        34
-Release:        2%{?dist}
+Version:        34.4
+Release:        1%{?dist}
 Summary:        Linux kernel module utilities and library
 License:        GPL-2.0-or-later AND LGPL-2.1-or-later
 URL:            https://github.com/kmod-project/kmod
-Source0:        https://github.com/kmod-project/kmod/archive/refs/tags/v%{version}.tar.gz
+Source0:        https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-%{version}.tar.xz
 
 BuildRequires:  natick-host-meson
 BuildRequires:  natick-host-ninja
@@ -62,6 +62,9 @@ Header, linker symlink, and pkg-config metadata for libkmod.
 /usr/share/pkgconfig/kmod.pc
 
 %changelog
+* Fri Dec 18 2026 Alexander Barris <alex@awlsome.com> - 34.4-1
+- Update to 34.4
+
 * Thu Nov 26 2026 Alexander Barris <alex@awlsome.com> - 34-2
 - Enable OpenSSL, XZ, zstd, and zlib module support
 
