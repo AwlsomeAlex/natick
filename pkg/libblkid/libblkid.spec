@@ -1,6 +1,6 @@
 Name:           libblkid
 Version:        2.42.4
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Block device identification library
 License:        LGPL-2.1-or-later
 URL:            https://github.com/util-linux/util-linux
@@ -9,6 +9,7 @@ Source0:        https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-lin
 BuildRequires:  natick-host-make
 BuildRequires:  natick-host-ccache
 BuildRequires:  natick-host-pkg-config
+BuildRequires:  linux-headers
 
 %description
 Library for identifying filesystems and other metadata on block devices.
@@ -40,35 +41,8 @@ Headers, the linker symlink, and pkg-config metadata for libblkid.
 
 %make_build
 
-#./configure \
-#    --build="%{natick_build}" \
-#    --host="$NATICK_TARGET" \
-#    --prefix=/usr \
-#    --libdir=%{_libdir} \
-#    --sysconfdir=/etc \
-#    --localstatedir=/var \
-#    --enable-shared \
-#    --disable-static \
-#    --disable-all-programs \
-#    --enable-libblkid \
-#    --disable-asciidoc \
-#    --disable-gtk-doc \
-#    --disable-nls \
-#    --disable-bash-completion \
-#    --without-python \
-#    --without-systemd \
-#    --without-udev \
-#    --without-econf \
-#    CC="ccache $CC --target=$NATICK_TARGET --sysroot=$NATICK_SYSROOT" \
-#    AR="$AR" \
-#    RANLIB="$RANLIB" \
-#    STRIP="$STRIP"
-
-#make %{?_smp_mflags}
-
 %install
 %make_install
-#make DESTDIR="%{buildroot}" install
 rm -f -- "%{buildroot}%{_libdir}/libblkid.la"
 rm -f -- "%{buildroot}%{_mandir}/man5/terminal-colors.d.5"*
 
@@ -84,5 +58,8 @@ rm -f -- "%{buildroot}%{_mandir}/man5/terminal-colors.d.5"*
 %{_mandir}/man3/libblkid.3*
 
 %changelog
+* Wed Dec 16 2026 Alexander Barris <alex@awlsome.com> - 2.42.4-2
+- Include Linux kernel headers as build time dependency
+
 * Thu Nov 19 2026 Alexander Barris <alex@awlsome.com> - 2.42.4-1
 - Initial port of libblkid from BTR to spec file
