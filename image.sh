@@ -408,7 +408,7 @@ esac
 export TARGET="${target}-linux-musl"
 
 # Entries are spec names, or spec:binary-rpm for a named subpackage.
-image_packages=(natick-filesystem natick-base busybox musl libite libuev finit)
+image_packages=(natick-filesystem natick-base busybox musl libite libuev finit ca-certificates)
 case "$profile" in
     disk)
         image_packages+=(linux zstd zstd:libzstd xz xz:xz-lzma xz:liblzma openssl:openssl-libs zlib kmod libblkid eudev libcap libmnl iproute2 dhcpcd natick-disk)

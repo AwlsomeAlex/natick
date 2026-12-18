@@ -75,7 +75,7 @@ for pkg in natick-filesystem natick-base \
         musl linux busybox \
         pkgconf libite libuev finit \
         zstd xz zlib openssl \
-        kmod libblkid eudev \
+        ca-certificates kmod libblkid eudev \
         libcap libmnl iproute2 dhcpcd \
         natick-disk; do
     ./build.sh build --target "$arch" --package "$pkg"
