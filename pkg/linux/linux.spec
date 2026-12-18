@@ -13,9 +13,12 @@
     %{?natick_cross:LLVM="$NATICK_TOOLCHAIN/bin/" CC="ccache $CC" HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX"} \
     %{!?natick_cross:LLVM=1}}
 
+# Track patch releases in the current major.minor series.
+%global natick_update_series 2
+
 Name:           linux
-Version:        7.3.4
-Release:        2%{?dist}
+Version:        7.3.9
+Release:        1%{?dist}
 Summary:        The Linux kernel
 License:        GPL-2.0-only WITH Linux-syscall-note
 URL:            https://kernel.org
@@ -106,6 +109,9 @@ rmdir "%{buildroot}/lib"
 %{_includedir}/*
 
 %changelog
+* Wed Dec 16 2026 Alexander Barris <alex@awlsome.com> - 7.3.9-1
+- Update to 7.3.9
+
 * Sat Nov 28 2026 Alexander Barris <alex@awlsome.com> - 7.3.4-2
 - Export Linux UAPI headers in linux-headers subpackage
 
