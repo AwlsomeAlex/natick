@@ -35,162 +35,87 @@ usage() {
     echo ""
     echo "build option:"
     echo "  --target ARCH  ==> x86_64/aarch64"
-    echo "  --profile NAME ==> initramfs/disk (default: initramfs)"
+    echo "  --profile NAME ==> disk (default: disk)"
     echo "  --overwrite    ==> Overwrite existing image"
     echo ""
     echo "natickOS: <https://github.com/awlsomealex/natick>"
 }
 
-prepare_rootfs() (
-    umask 022
+package_rpm_path() (
+    local entry=$1
+    local spec_name=${entry%%:*} requested=${entry#*:}
+    local name arch filename outputs archive
+    local spec="$RECIPE_DIR/$spec_name/$spec_name.spec"
+    local top="$BUILDROOT/rpm/$TARGET/$spec_name"
 
-    if [[ -e "$ROOTFS_DIR" || -L "$ROOTFS_DIR" ]]; then
-        (( overwrite == 1 )) \
-            || die "Root filesystem exists: $ROOTFS_DIR; use --overwrite"
-
-        rm -rf -- "$ROOTFS_DIR" \
-            || die "Cannot remove previous root filesystem"
-    fi
-
-    echo "[....] Preparing root filesystem"
-    mkdir -p -- \
-        "$ROOTFS_DIR/usr/bin" \
-        "$ROOTFS_DIR/usr/sbin" \
-        "$ROOTFS_DIR/usr/lib" \
-        "$ROOTFS_DIR/dev" \
-        "$ROOTFS_DIR/proc" \
-        "$ROOTFS_DIR/sys" \
-        "$ROOTFS_DIR/run" \
-        "$ROOTFS_DIR/tmp" \
-        "$ROOTFS_DIR/etc" \
-        "$ROOTFS_DIR/root" \
-        "$ROOTFS_DIR/var/lib/finit" \
-        "$ROOTFS_DIR/var/log" \
-        "$ROOTFS_DIR/var/tmp" \
-        "$IMAGE_DIR"
-
-    chmod 1777 "$ROOTFS_DIR/tmp" "$ROOTFS_DIR/var/tmp"
-    chmod 700 "$ROOTFS_DIR/root"
-
-    ln -s usr/bin "$ROOTFS_DIR/bin"
-    ln -s usr/sbin "$ROOTFS_DIR/sbin"
-    ln -s usr/lib "$ROOTFS_DIR/lib"
-    ln -s ../run "$ROOTFS_DIR/var/run"
-    ln -s ../proc/mounts "$ROOTFS_DIR/etc/mtab"
-)
-
-package_archive_path() (
-    local requested=$1
-    local name='' version='' release=''
-    local -a patches=() bld_deps=()
-
-    local recipe="$RECIPE_DIR/$requested/$requested.btr"
-
-    [[ -f "$recipe" ]] \
-        || die "Recipe missing: $requested"
-
-    source "$recipe" >&2 \
-        || die "Cannot read recipe: $requested"
-
-    printf '%s/%s-%s-%s.%s.tar.zst\n' \
-        "$PKG_DIR" "$name" "$version" "$release" "$TARGET"
-)
-
-install_package() (
-    local archive=$1
-    local temporary
-    local directory
-
-    temporary=$(mktemp -d "$IMAGE_DIR/package.XXXXXX") \
-        || die "Cannot create package extraction directory"
-
-    trap 'rm -rf -- "$temporary"' EXIT
-
-    echo "[....] Installing ${archive##*/}"
-    tar --zstd \
-        --extract \
-        --no-same-owner \
-        --file="$archive" \
-        --directory="$temporary" \
-        || die "Cannot extract package: $archive"
-
-    for directory in bin sbin lib; do
-        [[ ! -L "$temporary/$directory" ]] \
-            || die "Unexpected package directory symlink: $directory"
-
-        if [[ -d "$temporary/$directory" ]]; then
-            cp -a -- "$temporary/$directory/." \
-                "$ROOTFS_DIR/usr/$directory/" \
-                || die "Cannot merge package directory: $directory"
-
-            rm -rf -- "$temporary/$directory"
-        fi
-    done
-
-    cp -a -- "$temporary/." "$ROOTFS_DIR/" \
-        || die "Cannot install package contents: $archive"
+    [[ -f "$spec" ]] || die "Spec missing: $spec"
+    outputs=$(rpmspec "${natick_rpm_defs[@]}" --target "${TARGET%%-*}" \
+        --define "_topdir $top" -q --rpms \
+        --qf '%{NAME} %{ARCH} %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm\n' "$spec") \
+        || die "Cannot query RPM outputs: $spec"
+    while read -r name arch filename; do
+        [[ "$name" == "$requested" ]] || continue
+        [[ "$arch" == "${TARGET%%-*}" || "$arch" == noarch ]] || continue
+        archive="$top/RPMS/$arch/$filename"
+        [[ -f "$archive" ]] || die "Runtime RPM missing: $archive
+Build it first: ./build.sh build --target ${TARGET%%-*} --package $spec_name"
+        printf '%s\n' "$archive"
+        return
+    done <<< "$outputs"
+    die "No runtime RPM for $requested ($TARGET)"
 )
 
 # ----- Core Functions ----- #
 
 assemble_rootfs() (
-    local -a packages=("${image_packages[@]}")
-    local -a archives=()
-    local package archive
-    local command
+    local target_arch=${TARGET%%-*}
+    local package archive metadata arch actions tool expected installed
+    local query='%{ARCH} %{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n'
+    local -a archives=() packages=() arch_args=()
+    local -a rpm_root=(
+        --root "$ROOTFS_DIR"
+        --dbpath /usr/lib/sysimage/rpm
+        --define '_db_backend sqlite'
+        --noplugins
+    )
 
-    # Check every required archive before replacing an existing rootfs.
-    for package in "${packages[@]}"; do
-        archive=$(package_archive_path "$package") \
-            || die "Cannot locate package: $package"
+    for tool in rpmspec rpm sudo; do
+        command -v "$tool" >/dev/null || die "Missing host command: $tool"
+    done
+    source "$SCRIPT_DIR/rpm/defines.sh"
 
-        [[ -f "$archive" ]] \
-            || die "Package archive missing: $archive"
+    for package in "${image_packages[@]}"; do
+        archive=$(package_rpm_path "$package") || exit 1
+        metadata=$(rpm -qp --qf "$query" -- "$archive") \
+            || die "Cannot read RPM metadata: $archive"
+        read -r arch package <<< "$metadata"
+        [[ "$arch" == "$target_arch" || "$arch" == noarch ]] \
+            || die "Wrong RPM architecture ($arch): $archive"
+
+        # FIXME: Support install packages with scriptlets/triggers
+        actions=$(rpm -qp --scripts --triggers --filetriggers -- "$archive") \
+            || die "Cannot inspect install-time actions: $archive"
+        [[ -z "$actions" ]] \
+            || die "RPM contains scriptlets or triggers: $archive"
 
         archives+=("$archive")
+        packages+=("$metadata")
     done
 
-    prepare_rootfs
+    # support cross-compilation installs
+    if [[ $(uname -m) != "$target_arch" ]]; then
+        arch_args+=(--ignorearch)
+    fi
 
-    for archive in "${archives[@]}"; do
-        install_package "$archive"
-    done
+    sudo rpm "${rpm_root[@]}" --install --noscripts --notriggers \
+        "${arch_args[@]}" "${archives[@]}" \
+        || die "RPM transaction failed"
 
-    # Finit supplies PID 1 and the shutdown commands
-    ln -sfn finit "$ROOTFS_DIR/usr/sbin/init"
-    ln -sfn finit "$ROOTFS_DIR/usr/sbin/telinit"
-
-    for command in reboot shutdown halt poweroff suspend; do
-        ln -sfn initctl "$ROOTFS_DIR/usr/sbin/$command"
-    done
-
-    # Restore filesystem policy after package directory modes are copied.
-    chmod 1777 "$ROOTFS_DIR/tmp" "$ROOTFS_DIR/var/tmp"
-    chmod 700 "$ROOTFS_DIR/root"
-)
-
-build_initramfs() (
-    local output="$IMAGE_DIR/initramfs.cpio.gz"
-
-    local temporary
-    temporary=$(mktemp "${output}.tmp.XXXXXX") \
-        || die "Cannot create temporary initramfs"
-    trap 'rm -f -- "$temporary"' EXIT
-
-    echo "[....] Creating initramfs...."
-    cd -- "$ROOTFS_DIR" \
-        || die "Cannot enter root filesystem"
-
-    find . -print0 |
-        LC_ALL=C sort -z |
-        cpio --null --create --format=newc \
-            --owner=0:0 --reproducible |
-        gzip -n > "$temporary" \
-        || die "Cannot create initramfs"
-
-    chmod 644 "$temporary"
-    mv -f -- "$temporary" "$output" \
-        || die "Cannot finalize initramfs"
+    expected=$(printf '%s\n' "${packages[@]}" | LC_ALL=C sort)
+    installed=$(sudo rpm "${rpm_root[@]}" -qa --qf "$query" | LC_ALL=C sort) \
+        || die "Cannot query staged RPM database"
+    [[ "$installed" == "$expected" ]] \
+        || die "Installed RPM set does not match the requested set"
 )
 
 build_ext4() (
@@ -210,22 +135,8 @@ build_ext4() (
     truncate -s 1G "$temporary" \
         || die "Cannot size disk image"
 
-    fakeroot -- bash -eou pipefail -c '
-        chown -hR 0:0 -- "$1"
-
-        mke2fs \
-            -t ext4 \
-            -F \
-            -b 4096 \
-            -m 0 \
-            -L natick-root \
-            -E root_owner=0:0 \
-            -d "$1" \
-            "$2"
-    ' bash "$ROOTFS_DIR" "$temporary" \
-        || die "Cannot populate ext4 image"
-
-    chmod 644 "$temporary" \
+    sudo mke2fs -t ext4 -F -b 4096 -m 0 -L natick-root \
+        -E root_owner=0:0 -d "$ROOTFS_DIR" "$temporary" \
         || die "Cannot populate ext4 image"
 
     mv -f -- "$temporary" "$output" \
@@ -264,15 +175,13 @@ prepare_efi() (
         || die "Expected exactly one installed kernel"
     kernel=${kernels[0]##*/}
 
-    mkdir -p -- \
-        "$ROOTFS_DIR/boot/grub" \
-        "$IMAGE_DIR/efi/EFI/BOOT"
+    mkdir -p -- "$IMAGE_DIR/efi/EFI/BOOT"
 
     temporary=$(mktemp -d "$IMAGE_DIR/grub.XXXXXX") \
         || die "Cannot create GRUB work directory"
     trap 'rm -rf -- "$temporary"' EXIT
 
-    cat > "$ROOTFS_DIR/boot/grub/grub.cfg" <<EOF
+    cat > "$temporary/grub.cfg" <<EOF
 set default=0
 set timeout=5
 
@@ -280,6 +189,8 @@ menuentry "natickOS" {
     linux /boot/$kernel console=$console,115200 root=/dev/vda2 rootfstype=ext4 rootwait ro init=/sbin/init
 }
 EOF
+    sudo install -D -m 0644 "$temporary/grub.cfg" \
+        "$ROOTFS_DIR/boot/grub/grub.cfg"
 
     cat > "$temporary/early.cfg" <<'EOF'
 search --no-floppy --label natick-root --set=root
@@ -400,6 +311,36 @@ EOF
         || die "Cannot finalize disk image."
 )
 
+# ----- Helper Functions ----- #
+
+build_disk_profile() (
+    local output_dir="$IMAGE_DIR"
+    local output="$output_dir/natick.img"
+    local staging
+
+    if [[ -e "$output" || -L "$output" ]]; then
+        (( overwrite == 1 )) || die "Disk image exists: $output; use --overwrite to regenerate disk"
+    fi
+
+    mkdir -p -- "$output_dir"
+    staging=$(mktemp -d "$output_dir/.staging.XXXXXX") \
+        || die "Cannot create image staging directory"
+
+    ROOTFS_DIR="$staging/rootfs"
+    IMAGE_DIR="$staging/images"
+    trap 'sudo rm -rf -- "$ROOTFS_DIR"; rm -rf -- "$staging"' EXIT
+    mkdir -m 0755 -- "$ROOTFS_DIR" "$IMAGE_DIR"
+
+    assemble_rootfs
+    prepare_efi
+    build_esp
+    build_ext4
+    build_disk
+
+    mv -fT -- "$IMAGE_DIR/natick.img" "$output" \
+        || die "Cannot publish disk image"
+)
+
 # ----- Execution ----- #
 (($#)) || { usage >&2; exit 1; }
 
@@ -414,7 +355,7 @@ esac
 
 target=''
 overwrite=0
-profile=initramfs
+profile=disk
 while (($#)); do
     case $1 in
         --target)
@@ -461,55 +402,30 @@ if [[ ${target} == '' ]]; then
 fi
 
 case "$target" in
-    x86_64)
-        export TARGET="x86_64-linux-musl"
-        export LINUX_ARCH="x86"
-        ;;
-    aarch64)
-        export TARGET="aarch64-linux-musl"
-        export LINUX_ARCH="arm64"
-        ;;
-    *)
-        die "Unsupported target: $target"
-        ;;
+    x86_64|aarch64) ;;
+    *) die "Unsupported target: $target" ;;
 esac
+export TARGET="${target}-linux-musl"
 
-image_packages=(natick-base busybox musl libite libuev finit)
+# Entries are spec names, or spec:binary-rpm for a named subpackage.
+image_packages=(natick-filesystem natick-base busybox musl libite libuev finit ca-certificates)
 case "$profile" in
-    initramfs)
-        image_packages+=(natick-initramfs)
-        ;;
     disk)
-        image_packages+=(linux kmod libblkid eudev natick-disk)
+        image_packages+=(linux zstd zstd:libzstd xz xz:xz-lzma xz:liblzma openssl:openssl-libs zlib kmod libblkid eudev libcap libmnl iproute2 dhcpcd natick-disk)
         ;;
     *)
         die "Unsupported image profile: $profile"
         ;;
 esac
 
-export SYSROOT_DIR="${BUILDROOT}/${TARGET}/sysroot"
-
 export RECIPE_DIR="${SCRIPT_DIR}/pkg"
-export PKG_DIR="${OUTPUT_DIR}/${TARGET}/packages"
 
 export IMAGE_DIR="${OUTPUT_DIR}/${TARGET}/${profile}/images"
 export ROOTFS_DIR="${OUTPUT_DIR}/${TARGET}/${profile}/rootfs"
 
 case $subcommand in
     build)
-        case "$profile" in
-            initramfs)
-                assemble_rootfs
-                build_initramfs
-                ;;
-            disk)
-                assemble_rootfs
-                prepare_efi
-                build_esp
-                build_ext4
-                build_disk
-                ;;
-        esac
+        build_disk_profile
         ;;
     clean)
         rm -rf -- "$ROOTFS_DIR" "$IMAGE_DIR" \

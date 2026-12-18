@@ -10,6 +10,7 @@ set -eou pipefail
 
 export EXEC="${0##*/}"
 
+# Report an error and kill the build script
 die() {
     echo "[FAIL] $*" >&2
     exit 1
@@ -19,14 +20,10 @@ die() {
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" \
     || die "Cannot determine script directory"
 export BUILDROOT="${SCRIPT_DIR}/build"
-export OUTPUT_DIR="${SCRIPT_DIR}/out"
-
-# Dependency Resolution
-declare -A dependency_state=()
-declare -a build_order=()
 
 # ----- Helper Functions ----- #
 
+# Show the build script usage.
 usage() {
     echo "natickOS build script - vGIT"
     echo ""
@@ -39,12 +36,13 @@ usage() {
     echo ""
     echo "build option:"
     echo "  --target ARCH ==> (x86_64/aarch64)"
-    echo "  --package PKG ==> Package name (BTR)"
+    echo "  --package PKG ==> Package name"
     echo "  --overwrite   ==> Overwrite existing package"
     echo ""
     echo "natickOS: <https://github.com/awlsomealex/natick>"
 }
 
+# Export the cross-toolchain and target pkg-config settings.
 build_env() {
     [[ -x "$TOOLCHAIN_DIR/bin/clang" ]] \
         || die "Toolchain missing: $TOOLCHAIN_DIR"
@@ -57,15 +55,17 @@ build_env() {
     export CC="$TOOLCHAIN_DIR/bin/clang"
     export CXX="$TOOLCHAIN_DIR/bin/clang++"
     export AR="$TOOLCHAIN_DIR/bin/llvm-ar"
+    export LD="$TOOLCHAIN_DIR/bin/ld.lld"
     export RANLIB="$TOOLCHAIN_DIR/bin/llvm-ranlib"
     export NM="$TOOLCHAIN_DIR/bin/llvm-nm"
     export STRIP="$TOOLCHAIN_DIR/bin/llvm-strip"
     export OBJCOPY="$TOOLCHAIN_DIR/bin/llvm-objcopy"
     export OBJDUMP="$TOOLCHAIN_DIR/bin/llvm-objdump"
-    export READELF="$TOOLCHAIN_DIR/bin/llvm-readelf"
 
     export HOSTCC=/usr/bin/clang
     export HOSTCXX=/usr/bin/clang++
+    export CC_FOR_BUILD="$HOSTCC"
+    export CXX_FOR_BUILD="$HOSTCXX"
 
     export PKG_CONFIG_SYSROOT_DIR="$SYSROOT_DIR"
     export PKG_CONFIG_LIBDIR="$SYSROOT_DIR/usr/lib/pkgconfig:$SYSROOT_DIR/usr/share/pkgconfig"
@@ -74,123 +74,35 @@ build_env() {
     export CCACHE_DIR="$BUILDROOT/ccache"
     export CCACHE_MAXSIZE=20G
     export CCACHE_COMPILERCHECK=content
-    #export CCACHE_LOGFILE="$CCACHE_DIR/ccache-debug.log"
 }
 
+# Fetch a source archive into cache and verify its checksum.
 fetch_source() {
     local url=$1
     local archive=$2
     local expected_sha256=$3
-
-    mkdir -p -- "$(dirname -- "$archive")" \
-        || die "Cannot create source download directory"
-
-    if [[ -f "$archive" ]]; then
-        echo "[....] Verifying cached source: ${archive##*/}"
-        printf '%s  %s\n' "$expected_sha256" "$archive" |
-            sha256sum --check --status \
-            || die "Checksum mismatched: $archive; remove it to download again"
-        return 0
-    fi
+    local source_file=$archive
 
     if [[ ! -f "$archive" ]]; then
+        mkdir -p -- "$(dirname -- "$archive")" \
+            || die "Cannot create source download directory"
+        source_file="${archive}.part"
         echo "[....] Downloading ${archive##*/}"
-        curl -fL --retry 3 --progress-bar \
-            -o "${archive}.part" "$url" \
+        curl -fL --retry 3 --progress-bar -o "$source_file" "$url" \
             || die "Download failed: $archive"
     fi
 
-    echo "[....] Verifying ${archive##*/}...."
-    printf '%s  %s\n' "$expected_sha256" "${archive}.part" |
+    echo "[....] Verifying ${source_file##*/}"
+    printf '%s  %s\n' "$expected_sha256" "$source_file" |
         sha256sum --check --status \
-        || die "Checksum mismatched: ${archive}.part; remove it to download again"
-     mv -- "${archive}.part" "$archive" \
-        || die "Cannot finalize download: $archive"
+        || die "Checksum mismatched: $source_file; remove it to download again"
+
+    if [[ "$source_file" != "$archive" ]]; then
+        mv -- "$source_file" "$archive" || die "Cannot finalize download: $archive"
+    fi
 }
 
-extract_source() (
-    local archive=$1
-    local destination=$2
-
-    local temporary
-
-    [[ ! -e "$destination" ]] \
-        || die "Source directory already exists: $destination"
-    
-    mkdir -p -- "$(dirname -- "$destination")" \
-        || die "Cannot create package work directory"
-
-    temporary=$(mktemp -d "${destination}.tmp.XXXXXX") \
-        || die "Cannot create temporary extraction directory"
-
-    trap 'rm -rf -- "$temporary"' EXIT
-
-    echo "[....] Extracting $archive"
-    tar -xf "$archive" \
-        -C "$temporary" \
-        --strip-components=1 \
-        || die "Extraction failed: ${archive}"
-
-    mv -T -- "$temporary" "$destination" \
-        || die "Cannot finalize source directory: $destination"
-)
-
-apply_patches() {
-    local patch_dir=$1
-    shift
-
-    local patch_file
-    for patch_file in "$@"; do
-        [[ -f "$patch_dir/$patch_file" ]] \
-            || die "Patch missing: $patch_dir/$patch_file"
-
-        echo "[....] Applying $patch_file...."
-
-        patch --batch --forward --fuzz=0 -p1 \
-            < "$patch_dir/$patch_file" \
-            || die "Patch failed: $patch_file"
-    done
-}
-
-package_output() (
-    local staging_dir=$1
-    local package_file=$2
-
-    local temporary
-
-    [[ -d "$staging_dir" ]] \
-        || die "Staging directory missing: $staging_dir"
-
-    mkdir -p -- "$(dirname -- "$package_file")" \
-        || die "Cannot create package output directory"
-
-    temporary=$(mktemp "${package_file}.tmp.XXXXXX") \
-        || die "Cannot create temporary package"
-
-    trap 'rm -f -- "$temporary"' EXIT
-
-    echo "[....] Packaging ${package_file##*/}"
-
-    tar \
-        --sort=name \
-        --owner=0 \
-        --group=0 \
-        --numeric-owner \
-        -I 'zstd -T0 -6' \
-        -cf "$temporary" \
-        -C "$staging_dir" \
-        . \
-        || die "Package creation failed"
-
-    chmod 644 "$temporary" \
-        || die "Cannot set package permissions"
-
-    mv -f -- "$temporary" "$package_file" \
-        || die "Cannot finalize package: $package_file"
-)
-
-# ----- Dependency Handling ----- #
-
+# Fail early if a required host command is unavailable.
 check_host_deps() {
     local tool
 
@@ -200,269 +112,253 @@ check_host_deps() {
     done
 }
 
-read_build_deps() (
-    local requested=$1
+# ----- RPM Backend ----- #
 
-    local dependency
-    local -a bld_deps=()
+# These helpers share the package-local context set by build_rpm_pkg.
 
-    local recipe="$RECIPE_DIR/$requested/$requested.btr"
-    [[ -f "$recipe" ]] \
-        || die "Recipe missing: $requested"
-    
-    source "$recipe" >&2 \
-        || die "Cannot read recipe: $requested"
+# List the expected binary RPM paths for a spec.
+rpm_output_paths() {
+    local outputs filename
 
-    for dependency in "${bld_deps[@]}"; do
-        printf '%s\n' "$dependency"
-    done 
+    outputs=$(rpmspec "${args[@]}" -q --rpms \
+        --qf '%{ARCH}/%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm\n' "$spec") \
+        || die "Cannot query RPM outputs: $spec"
+    [[ -n "$outputs" ]] || die "No RPM outputs: $spec"
+    while IFS= read -r filename; do
+        printf '%s/RPMS/%s\n' "$top" "$filename"
+    done <<< "$outputs"
+}
+
+# Read spec's BuildRequires, checking for host tools and saving target requirements.
+read_rpm_build_requires() {
+    local requirements requirement tool
+
+    requirements=$(rpmspec "${args[@]}" -q --buildrequires "$spec") \
+        || die "Cannot query BuildRequires: $spec"
+    while IFS= read -r requirement; do
+        [[ -n "$requirement" ]] || continue
+        if [[ "$requirement" == natick-host-* ]]; then
+            tool=${requirement#natick-host-}
+            # TODO: Support versioned host commands
+            [[ -n "$tool" && "$tool" != *[[:space:]]* ]] \
+                || die "Expected an unversioned host command: $requirement"
+            check_host_deps "$tool"
+        else
+            target_requires+=("$requirement")
+        fi
+    done <<< "$requirements"
+}
+
+# Resolve and download target dependencies with DNF w/o installing them.
+# NOTE: This function needs 'sudo' because DNF4 (Dev Container base) needs
+#       'sudo' in order to run 'dnf install'.
+# TODO: Check if DNF5 has same requirement or if there's a way around this
+download_rpm_build_deps() (
+    local destination=$1 solver_root
+
+    check_host_deps dnf sudo
+    if [[ "$managed_repo" == 1 ]]; then
+        refresh_build_repo
+    fi
+    [[ -f "$build_repo/repodata/repomd.xml" ]] \
+        || die "No repository metadata in $build_repo; build or add the prerequisite RPMs first"
+    solver_root=$(mktemp -d "$top/solver.XXXXXX")
+    trap 'sudo rm -rf -- "$solver_root"' EXIT
+
+    # Solve against an empty RPM database without installing or running scripts.
+    sudo dnf --installroot="$solver_root" --forcearch="$target_arch" --releasever=0.0.1 \
+        --repofrompath="natick-build,file://$build_repo" --repo=natick-build \
+        --noplugins --nogpgcheck --setopt=install_weak_deps=False \
+        --assumeyes --downloadonly --downloaddir="$destination" \
+        install "${target_requires[@]}" || die "Cannot resolve target BuildRequires: $spec"
 )
 
-resolve_package() {
-    local requested=$1
-    local chain=${2-}
+# Populate a fresh sysroot from target dependency RPMs.
+prepare_rpm_sysroot() {
+    local rpmfile
+    local -a packages=()
 
-    local dependencies
-    local dependency
-
-    case "${dependency_state[$requested]-}" in
-        visiting)
-            die "Dependency cycle: ${chain}${requested}"
-            ;;
-        complete)
-            return 0
-            ;;
+    if [[ -n "${NATICK_SYSROOT:-}" ]]; then
+        SYSROOT_DIR=$(realpath -e -- "$NATICK_SYSROOT")
+        echo "[NOTE] RPM sysroot (NATICK_SYSROOT override): $SYSROOT_DIR"
+        return
+    fi
+    # musl bootstraps itself and Linux's Kbuild does not link against libc
+    # musl-devel pulls the musl runtime libs in the same solve
+    case "$name" in
+        musl|linux) ;;
+        *) target_requires+=(musl-devel) ;;
     esac
-
-    dependency_state["$requested"]=visiting
-
-    dependencies=$(read_build_deps "$requested") \
-        || die "Cannot resolve dependencies for $requested"
-
-    while IFS= read -r dependency; do
-        [[ -n "$dependency" ]] || continue
-
-        resolve_package \
-            "$dependency" \
-            "${chain}${requested} -> "
-    done <<< "$dependencies"
-
-    dependency_state["$requested"]=complete
-    build_order+=("$requested")
-}
-
-resolve_build_order() {
-    dependency_state=()
-    build_order=()
-
-    resolve_package "$1"
-}
-
-package_archive_path() (
-    local requested=$1
-
-    local name='' version='' release=''
-    local -a bld_deps=()
-
-    local recipe="$RECIPE_DIR/$requested/$requested.btr"
-    [[ -f "$recipe" ]] \
-        || die "Recipe missing: $recipe"
-
-    source "$recipe" >&2 \
-        || die "Cannot read recipe: $recipe"
-
-    printf '%s/%s-%s-%s.%s.tar.zst\n' \
-        "$PKG_DIR" "$name" "$version" "$release" "$TARGET"
-)
-
-prepare_dependency_sysroot() (
-    local requested=$1
-    local destination=$2
-    local baseline=$SYSROOT_DIR
-
-    local temporary
-    local dependency archive
-
-    resolve_build_order "$requested"
-
-    [[ -d "$baseline" ]] \
-        || die "Baseline sysroot missing: $baseline"
-
-    if [[ -e "$destination" || -L "$destination" ]]; then
-        (( overwrite == 1 )) \
-            || die "Dependency sysroot exists: $destination; use --overwrite"
+    if (( ${#target_requires[@]} == 0 )); then
+        echo "[NOTE] RPM sysroot (bootstrap): $SYSROOT_DIR"
+        return
     fi
 
-    mkdir -p -- "$(dirname -- "$destination")" \
-        || die "Cannot create dependency sysroot directory"
-    
-    temporary=$(mktemp -d "${destination}.tmp.XXXXXX") \
-        || die "Cannot create temporary dependency sysroot"
+    mkdir -p -- "$top"
+    rpm_sysroot=$(mktemp -d "$top/sysroot.XXXXXX")
 
-    trap 'rm -rf -- "$temporary"' EXIT
+    mkdir -- "$rpm_sysroot/.rpms"
+    download_rpm_build_deps "$rpm_sysroot/.rpms"
+    shopt -s nullglob
+    packages=("$rpm_sysroot/.rpms/"*.rpm)
+    shopt -u nullglob
+    (( ${#packages[@]} )) || die "DNF did not download any target BuildRequires: $spec"
 
-    echo "[....] Copying baseline sysroot...."
-    cp -a --reflink=auto -- "$baseline/." "$temporary/" \
-        || die "Cannot copy baseline sysroot"
-
-    for dependency in "${build_order[@]}"; do
-        [[ "$dependency" != "$requested" ]] || continue
-
-        archive=$(package_archive_path "$dependency") \
-            || die "Cannot locate package archive: $dependency"
-
-        [[ -f "$archive" ]] \
-            || die "Build dependency archive missing: $dependency"
-
-        echo "[....] Adding dependency: $dependency"
-
-        tar --zstd \
-            --extract \
-            --no-same-owner \
-            --file="$archive" \
-            --directory="$temporary" \
-            || die "Cannot extract dependency: $dependency"
+    # TODO: Have DNF4 install the RPMs? Or just continue to extract them?
+    for rpmfile in "${packages[@]}"; do
+        rpm2cpio "$rpmfile" | (
+            cd -- "$rpm_sysroot"
+            cpio -idmu --quiet --no-absolute-filenames
+        ) || die "Cannot extract RPM dependency: $rpmfile"
     done
+    rm -rf -- "$rpm_sysroot/.rpms"
+    SYSROOT_DIR="$rpm_sysroot"
+    echo "[NOTE] RPM sysroot (dependency RPMs): $SYSROOT_DIR"
+}
 
-    if [[ -e "$destination" || -L "$destination" ]]; then
-        rm -rf -- "$destination" \
-            || die "Cannot replace dependency sysroot"
-    fi
+# Verify pkg-config requirements against the prepared target sysroot.
+check_rpm_target_requires() {
+    local requirement pattern='^pkgconfig\(([^)]+)\)(.*)$'
 
-    mv -T -- "$temporary" "$destination" \
-        || die "Cannot finalize dependency sysroot"
+    for requirement in "${target_requires[@]}"; do
+        if [[ "$requirement" =~ $pattern ]]; then
+            pkg-config --print-errors --exists "${BASH_REMATCH[1]}${BASH_REMATCH[2]}" \
+                || die "Missing target BuildRequires: $requirement (sysroot: $SYSROOT_DIR)"
+        fi
+    done
+}
+
+# Check for existing RPMs and whether any output needs target tools.
+check_rpm_outputs() {
+    local outputs rpmfile arch_dir
+
+    outputs=$(rpm_output_paths)
+    while IFS= read -r rpmfile; do
+        arch_dir=${rpmfile%/*}
+        if [[ "${arch_dir##*/}" != noarch ]]; then
+            needs_target_tools=1
+        fi
+        if [[ -e "$rpmfile" || -L "$rpmfile" ]]; then
+            (( overwrite == 1 )) || die "RPM already exists: $rpmfile; use --overwrite"
+        fi
+    done <<< "$outputs"
+}
+
+# Configure RPM cross-build phases without leaking target paths to dependency generators.
+prepare_rpm_environment() {
+    build_env
+    export NATICK_TARGET="$TARGET" NATICK_TOOLCHAIN="$TOOLCHAIN_DIR" NATICK_SYSROOT="$SYSROOT_DIR"
+
+    args+=(--define 'set_build_flags %{natick_set_build_flags}' \
+        --define '__brp_ldconfig %{nil}' \
+        --define "__strip $STRIP" --define "__objdump $OBJDUMP")
+
+    # Check target BuildRequires before clearing the environment for rpmbuild
+    check_rpm_target_requires
+    mkdir -p -- "$top"
+    rpm_tools=$(mktemp -d "$top/cross-tools.XXXXXX")
+    export NATICK_CROSS_TOOLS="$rpm_tools" NATICK_CROSS_HELPER="$SCRIPT_DIR/rpm/cross.sh"
+    bash "$NATICK_CROSS_HELPER" tools
+    unset PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR PKG_CONFIG_PATH
+    build_args+=(--nodeps)
+}
+
+# Collect the spec's sources and patches in the RPM build tree
+stage_rpm_sources() {
+    local metadata tag source source_name sha
+
+    metadata=$(rpmspec "${args[@]}" -P "$spec" | awk '$1 ~ /^(Source|Patch)[0-9]*:$/ { print $1, $2 }') \
+        || die "Cannot parse sources and patches: $spec"
+    mkdir -p -- "$top/SOURCES"
+    while read -r tag source; do
+        [[ -n "$tag" ]] || continue
+        source_name=${source##*/}
+        [[ -n "$source_name" && "$source_name" != . && "$source_name" != .. ]] \
+            || die "Invalid $tag filename: $source"
+        if [[ "$source" == https://* || "$source" == http://* ]]; then
+            sha=$(awk -v name="$source_name" '$2 == name { print $1 }' "$recipe_dir/sources")
+            [[ "$sha" =~ ^[a-fA-F0-9]{64}$ ]] || die "Expected one SHA-256 for $source_name in $recipe_dir/sources"
+            fetch_source "$source" "$SOURCES_DIR/$source_name" "$sha"
+            cp -- "$SOURCES_DIR/$source_name" "$top/SOURCES/$source_name"
+        elif [[ "$source" != "$source_name" ]]; then
+            die "Local $tag must name a file alongside the spec: $source"
+        else
+            cp -- "$recipe_dir/$source_name" "$top/SOURCES/$source_name"
+        fi
+    done <<< "$metadata"
+}
+
+# Index the target's built binary RPMs w/o copying them.
+refresh_build_repo() (
+    local target_dir="$BUILDROOT/rpm/$TARGET" pkglist rpmfile
+
+    mkdir -p -- "$build_repo"
+    pkglist=$(mktemp "$build_repo/pkglist.XXXXXX")
+    trap 'rm -f -- "$pkglist"' EXIT
+    shopt -s nullglob
+    for rpmfile in "$target_dir"/*/RPMS/{"$target_arch",noarch}/*.rpm; do
+        printf '%s\n' "${rpmfile#"$target_dir/"}"
+    done > "$pkglist"
+
+    echo "[....] Refreshing local build repo: $build_repo"
+    createrepo_c --baseurl="file://$target_dir/" --outputdir="$build_repo" \
+        --pkglist="$pkglist" "$target_dir" || die "Cannot regenerate build repo metadata"
 )
 
-# ----- Core Functions ----- #
-build_pkg() (
-    local name=$1
-    local overwrite=$2
-    local source_type=archive patch_subdir=patches
-    local -a patches=() bld_deps=() host_deps=()
-    local filename='' archive=''
+# Build binary and source RPMs, then refresh the managed repo (if enabled).
+build_rpm_pkg() (
+    local name=$1 overwrite=$2 target_arch=${TARGET%%-*}
+    local needs_target_tools=0 rpm_sysroot='' rpm_tools='' build_repo='' managed_repo=0
+    local -a args=() build_args=() target_requires=()
 
     local recipe_dir="$RECIPE_DIR/$name"
-    local recipe="$recipe_dir/$name.btr"
-    local files_dir="$recipe_dir/fs"
-    [[ -f "$recipe" ]] || die "Package '$name' does not have a BTR."
-    source "$recipe"
-
-    check_host_deps "${host_deps[@]}"
-
-    local source_dir="$WORK_DIR/$name-$version"
-    local staging_dir="$STAGING_DIR/$name-$version-$release"
-    local package_file="$PKG_DIR/$name-$version-$release.$TARGET.tar.zst"
-    local log_file="$WORK_DIR/$name-$version-$release.log"
-    local dependency_sysroot="$WORK_DIR/sysroots/$name"
-    
-    mkdir -p -- "$WORK_DIR" \
-        || die "Cannot create package work directory"
-
-    if [[ -e "$package_file" || -L "$package_file" ]]; then
-        if (( overwrite == 0 )); then
-            die "Package already exists: $package_file; use --overwrite"
-        fi
-    fi
-
-    local directory
-    for directory in "$source_dir" "$staging_dir" "$dependency_sysroot"; do
-        if [[ -e "$directory" || -L "$directory" ]]; then
-            if (( overwrite == 0 )); then
-                die "Already exists: $directory; use --overwrite to rebuild"
-            fi
-        fi
-    done
-
-    case "$source_type" in
-        archive)
-            [[ -n "${url-}" && -n "${shasum-}" ]] \
-                || die "Archive recipe requires url and shasum: $name"
-
-            build_env
-
-            filename="${url%%\?*}"
-            filename="${filename##*/}"
-            archive="$SOURCES_DIR/$filename"
-    
-            fetch_source "$url" "$archive" "$shasum"
-            ;;
-        local) ;;
-        *)
-            die "Unsupported source type: $source_type"
-            ;;
-    esac
-
-    if (( overwrite == 1 )); then
-        echo "[....] Removing previous build and staging files for $name"
-        rm -rf -- "$source_dir" "$staging_dir" \
-            || die "Cannot remove previous package build"
-    fi
-
-    : > "$log_file"
-
-    if [[ "$source_type" == archive ]]; then
-        extract_source "$archive" "$source_dir"
+    local spec="$recipe_dir/$name.spec"
+    local top="$BUILDROOT/rpm/$TARGET/$name"
+    [[ -f "$spec" ]] || die "Spec missing: $spec"
+    source "$SCRIPT_DIR/rpm/defines.sh"
+    args=("${natick_rpm_defs[@]}" --target "$target_arch" --define "_topdir $top")
+    # --target selects the Natick musl ABI, even on a host with the same CPU
+    args+=(--define 'natick_cross 1' --define 'debug_package %{natick_cross_debug_package}')
+    check_rpm_outputs
+    if [[ -n "${NATICK_BUILD_REPO:-}" ]]; then
+        build_repo=$(realpath -e -- "$NATICK_BUILD_REPO") || die "Cannot locate NATICK_BUILD_REPO"
     else
-        mkdir -p -- "$source_dir" \
-            || die "Cannot create package work directory"
+        check_host_deps createrepo_c
+        build_repo="$BUILDROOT/rpm/$TARGET/repo"
+        managed_repo=1
     fi
-
-    mkdir -p -- "$staging_dir" \
-        || die "Cannot create staging directory: $staging_dir"
-
-    cd -- "$source_dir" \
-        || die "Cannot enter source directory: $source_dir"
-
-    apply_patches "$recipe_dir/$patch_subdir" "${patches[@]}"
-
-    if [[ "$source_type" == archive ]]; then
-        prepare_dependency_sysroot "$name" "$dependency_sysroot" \
-            2>&1 | tee -a "$log_file"
-
-        export SYSROOT_DIR="$dependency_sysroot"
-        export PKG_CONFIG_SYSROOT_DIR="$SYSROOT_DIR"
-        export PKG_CONFIG_LIBDIR="$SYSROOT_DIR/usr/lib/pkgconfig:$SYSROOT_DIR/usr/share/pkgconfig"
-        export PKG_CONFIG_PATH=
-    fi
-
-    local phase
-    for phase in prerun_f configure_f build_f install_f postrun_f; do
-        declare -F "$phase" >/dev/null \
-            || die "Recipe '$name' is missing $phase"
-    done
-
-    if [[ "$source_type" == archive ]]; then
-        ccache --zero-stats
-    fi
-
-    for phase in prerun_f configure_f build_f install_f postrun_f; do
-        echo "[....] $name: $phase"
-        "$phase"
-    done 2>&1 | tee -a "$log_file"
-
-    if [[ "$source_type" == archive ]]; then
-        ccache --show-stats
-    fi
-
-    package_output "$staging_dir" "$package_file" \
-        2>&1 | tee -a "$log_file"
+    local log_file="$top/build.log"
+    mkdir -p -- "$top"
+    echo "[NOTE] RPM build log: $log_file"
+    (
+        if (( needs_target_tools )); then
+            trap 'rm -rf -- "$rpm_sysroot" "$rpm_tools"' EXIT
+            PATH="$TOOLCHAIN_DIR/bin:$PATH" read_rpm_build_requires
+            prepare_rpm_sysroot
+            prepare_rpm_environment
+        fi
+        stage_rpm_sources
+        build_status=0
+        rpmbuild -ba "${args[@]}" "${build_args[@]}" "$spec" || build_status=$?
+        if (( needs_target_tools )) && command -v ccache >/dev/null 2>&1; then
+            echo "[NOTE] ccache statistics (shared cache)"
+            ccache --show-stats || echo "[WARN] Cannot read ccache statistics" >&2
+        fi
+        (( build_status == 0 )) || die "RPM build failed: $name"
+        if [[ "$managed_repo" == 1 ]]; then
+            refresh_build_repo
+        fi
+    ) 2>&1 | tee "$log_file"
 )
 
-clean_pkg() (
-    local name=$1
+# Remove temporary build files (not including SRPMs and RPMs).
+clean_rpm_pkg() {
+    local top="$BUILDROOT/rpm/$TARGET/$1"
 
-    local recipe="$RECIPE_DIR/$name/$name.btr"
-    [[ -f "$recipe" ]] || die "Package '$name' does not have a BTR."
-    source "$recipe"
-
-    local source_dir="$WORK_DIR/$name-$version"
-    local staging_dir="$STAGING_DIR/$name-$version-$release"
-    local dependency_sysroot="$WORK_DIR/sysroots/$name"
-
-    echo "[....] Removing build and staging files for $name"
-    rm -rf -- "$source_dir" "$staging_dir" "$dependency_sysroot" \
-        || die "Cannot remove package build"
-)
+    echo "[....] Removing RPM build and staging files for $1"
+    rm -rf -- "$top/BUILD" "$top/BUILDROOT" "$top/SOURCES" "$top"/sysroot.* "$top"/cross-tools.* \
+        || die "Cannot clean RPM build: $1"
+}
 
 # ----- Execution ----- #
 (($#)) || { usage >&2; exit 1; }
@@ -526,51 +422,22 @@ fi
 if [[ ${package} == '' ]]; then
     die "No package specified."
 fi
+[[ "$package" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$ ]] \
+    || die "Invalid RPM package name: $package"
 
 case "$target" in
-    x86_64)
-        export TARGET="x86_64-linux-musl"
-        export LINUX_ARCH="x86"
-        ;;
-    aarch64)
-        export TARGET="aarch64-linux-musl"
-        export LINUX_ARCH="arm64"
-        ;;
-    *)
-        die "Unsupported target: $target"
-        ;;
+    x86_64|aarch64) ;;
+    *) die "Unsupported target: $target" ;;
 esac
+export TARGET="${target}-linux-musl"
 
-export TOOLCHAIN_DIR="${BUILDROOT}/${TARGET}/toolchain"
+export TOOLCHAIN_DIR="${BUILDROOT}/toolchain"
 export SYSROOT_DIR="${BUILDROOT}/${TARGET}/sysroot"
 
 export RECIPE_DIR="${SCRIPT_DIR}/pkg"
 export SOURCES_DIR="${BUILDROOT}/src"
 
-export ROOTFS_DIR="${OUTPUT_DIR}/${TARGET}/rootfs"
-export WORK_DIR="${OUTPUT_DIR}/${TARGET}/work"
-export STAGING_DIR="${OUTPUT_DIR}/${TARGET}/staging"
-export PKG_DIR="${OUTPUT_DIR}/${TARGET}/packages"
-
-case $subcommand in
-    build)
-        resolve_build_order "$package"
-        
-        for planned_package in "${build_order[@]}"; do
-            package_file=$(package_archive_path "$planned_package") \
-                || die "Cannot determine archive for $planned_package"
-
-            if [[ "$planned_package" == "$package" ]]; then
-                build_pkg "$planned_package" "$overwrite"
-            elif [[ -f "$package_file" ]]; then
-                echo "[....] Reusing dependency: $planned_package"
-            else
-                echo "[....] Building dependency: $planned_package"
-                build_pkg "$planned_package" 1
-            fi
-        done
-        ;;
-    clean)
-        clean_pkg "$package"
-        ;;
+case "$subcommand" in
+    build) build_rpm_pkg "$package" "$overwrite" ;;
+    clean) clean_rpm_pkg "$package" ;;
 esac
