@@ -8,7 +8,6 @@ Source0:        fstab
 Source1:        serial.conf
 Source2:        LICENSE
 BuildArch:      noarch
-Conflicts:      natick-initramfs
 
 Requires:       finit
 
