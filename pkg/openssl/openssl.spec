@@ -1,5 +1,8 @@
+# Track patch releases in the current major.minor series.
+%global natick_update_series 2
+
 Name:           openssl
-Version:        4.1.0
+Version:        4.1.1
 Release:        1%{?dist}
 Summary:        General purpose TLS and crypto library
 License:        Apache-2.0
@@ -9,6 +12,7 @@ Source0:        https://github.com/openssl/openssl/releases/download/openssl-%{v
 BuildRequires:  natick-host-make
 BuildRequires:  natick-host-ccache
 BuildRequires:  natick-host-perl
+BuildRequires:  linux-headers
 
 %description
 General purpose TLS and crypto library
@@ -46,17 +50,8 @@ perl Configure "$openssl_target" shared no-tests no-docs \
 
 %make_build
 
-#CC="ccache $CC --target=$NATICK_TARGET --sysroot=$NATICK_SYSROOT" \
-#    AR="$AR" RANLIB="$RANLIB" \
-#    perl Configure "$openssl_target" shared no-tests no-docs \
-#    no-fips no-legacy no-module \
-#    --prefix=%{_prefix} --libdir=%{_libdir} --openssldir=%{_sysconfdir}/ssl
-#
-#make %{?_smp_mflags}
-
 %install
 %{__make} DESTDIR="%{buildroot}" install_sw
-#make DESTDIR="%{buildroot}" install_sw
 install -D -m 0644 apps/openssl.cnf \
     "%{buildroot}%{_sysconfdir}/ssl/openssl.cnf"
 install -d -m 0755 "%{buildroot}%{_sysconfdir}/ssl/certs"
@@ -88,5 +83,9 @@ rm -rf -- %{buildroot}%{_libdir}/cmake/OpenSSL
 #%{_libdir}/cmake/OpenSSL/
 
 %changelog
+* Fri Dec 18 2026 Alexander Barris <alex@awlsome.com> - 4.1.1-1
+- Update to 4.1.1
+- Include Linux kernel headers as build time dependency
+
 * Thu Nov 26 2026 Alexander Barris <alex@awlsome.com> - 4.1.0-1
 - Initial natickOS package of openssl (openssl-libs, openssl-devel)
