@@ -250,7 +250,6 @@ prepare_rpm_environment() {
     export NATICK_TARGET="$TARGET" NATICK_TOOLCHAIN="$TOOLCHAIN_DIR" NATICK_SYSROOT="$SYSROOT_DIR"
 
     args+=(--define 'set_build_flags %{natick_set_build_flags}' \
-        --define '__brp_ldconfig %{nil}' \
         --define "__strip $STRIP" --define "__objdump $OBJDUMP")
 
     # Check target BuildRequires before clearing the environment for rpmbuild
@@ -316,7 +315,8 @@ build_rpm_pkg() (
     local top="$BUILDROOT/rpm/$TARGET/$name"
     [[ -f "$spec" ]] || die "Spec missing: $spec"
     source "$SCRIPT_DIR/rpm/defines.sh"
-    args=("${natick_rpm_defs[@]}" --target "$target_arch" --define "_topdir $top")
+    args=("${natick_rpm_defs[@]}" --target "$target_arch" --define "_topdir $top" \
+        --define '__brp_ldconfig %{nil}')
     # --target selects the Natick musl ABI, even on a host with the same CPU
     args+=(--define 'natick_cross 1' --define 'debug_package %{natick_cross_debug_package}')
     check_rpm_outputs
