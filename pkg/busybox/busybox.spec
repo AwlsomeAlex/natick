@@ -3,6 +3,8 @@
 %bcond kmod_applets 0
 %bcond xz_applets 0
 %bcond ip_applets 0
+%bcond util_linux_applets 0
+%bcond e2fsprogs_applets 0
 
 %global busybox_make %{shrink:
     make ARCH=%{_target_cpu}
@@ -19,7 +21,7 @@
 
 Name:           busybox
 Version:        1.38.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        BusyBox is an implementation of many Unix commands in a single executable file
 License:        GPL-2.0-only
 URL:            https://busybox.net
@@ -28,6 +30,8 @@ Source1:        disable-init-applets.sed
 Source2:        disable-kmod-applets.sed
 Source3:        disable-xz-applets.sed
 Source4:        disable-ip-applets.sed
+Source5:        disable-util_linux-applets.sed
+Source6:        disable-e2fsprogs-applets.sed
 Patch0:         0001-tc-guard-obsolete-cbq.patch
 Patch1:         0002-detect-clang-with-compiler-arguments.patch
 
@@ -71,6 +75,14 @@ sed -i -f "%{SOURCE3}" .config
 %if %{without ip_applets}
 sed -i -f "%{SOURCE4}" .config
 %endif
+# blkid, fsck and uuidgen are delivered by util-linux
+%if %{without util_linux_applets}
+sed -i -f "%{SOURCE5}" .config
+%endif
+# chattr, lsattr, mke2fs and mkfs.ext2 are delivered by e2fsprogs
+%if %{without e2fsprogs_applets}
+sed -i -f "%{SOURCE6}" .config
+%endif
 
 %{busybox_make} oldconfig
 
@@ -105,6 +117,10 @@ done < applets.list
 /usr/sbin/*
 
 %changelog
+* Mon Dec 21 2026 Alexander Barris <alex@awlsome.com> - 1.38.0-5
+- Disable util-linux (blkid, fsck, uuidgen) applets by default
+- Disable e2fsprogs (chattr, lsattr, mke2fs, mkfs.ext2) applets by default
+
 * Wed Dec 16 2026 Alexander Barris <alex@awlsome.com> - 1.38.0-4
 - Include Linux kernel headers as build time dependency
 - Remove unwindlib from linker list (follows cross.sh)

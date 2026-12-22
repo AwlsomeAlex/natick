@@ -1,0 +1,1 @@
+s/^CONFIG_\(CHATTR\|LSATTR\|MKE2FS\|MKFS_EXT2\)=y$/# CONFIG_\1 is not set/
