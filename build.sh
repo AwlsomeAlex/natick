@@ -194,8 +194,10 @@ prepare_rpm_sysroot() {
         return
     fi
 
-    mkdir -p -- "$top"
-    rpm_sysroot=$(mktemp -d "$top/sysroot.XXXXXX")
+    # Reuse same sysroot directory, otherwise ccache is invalidated
+    rpm_sysroot="$top/sysroot"
+    rm -rf -- "$rpm_sysroot" || die "Cannot remove old RPM sysroot: $rpm_sysroot"
+    mkdir -m 700 -- "$rpm_sysroot" || die "Cannot create RPM sysroot: $rpm_sysroot"
 
     mkdir -- "$rpm_sysroot/.rpms"
     download_rpm_build_deps "$rpm_sysroot/.rpms"
@@ -336,13 +338,14 @@ build_rpm_pkg() (
             PATH="$TOOLCHAIN_DIR/bin:$PATH" read_rpm_build_requires
             prepare_rpm_sysroot
             prepare_rpm_environment
+            export CCACHE_STATSLOG="$rpm_tools/ccache.stats"
         fi
         stage_rpm_sources
         build_status=0
         rpmbuild -ba "${args[@]}" "${build_args[@]}" "$spec" || build_status=$?
         if (( needs_target_tools )) && command -v ccache >/dev/null 2>&1; then
-            echo "[NOTE] ccache statistics (shared cache)"
-            ccache --show-stats || echo "[WARN] Cannot read ccache statistics" >&2
+            echo "[NOTE] ccache statistics"
+            ccache --show-log-stats || echo "[WARN] Cannot read ccache build statistics" >&2
         fi
         (( build_status == 0 )) || die "RPM build failed: $name"
         if [[ "$managed_repo" == 1 ]]; then
@@ -356,7 +359,7 @@ clean_rpm_pkg() {
     local top="$BUILDROOT/rpm/$TARGET/$1"
 
     echo "[....] Removing RPM build and staging files for $1"
-    rm -rf -- "$top/BUILD" "$top/BUILDROOT" "$top/SOURCES" "$top"/sysroot.* "$top"/cross-tools.* \
+    rm -rf -- "$top/BUILD" "$top/BUILDROOT" "$top/SOURCES" "$top"/sysroot.* "$top/sysroot" "$top"/cross-tools.* \
         || die "Cannot clean RPM build: $1"
 }
 
@@ -436,6 +439,15 @@ export SYSROOT_DIR="${BUILDROOT}/${TARGET}/sysroot"
 
 export RECIPE_DIR="${SCRIPT_DIR}/pkg"
 export SOURCES_DIR="${BUILDROOT}/src"
+
+# Mutually exclusive build sysroot so ccache can be better utilized
+package_top="$BUILDROOT/rpm/$TARGET/$package"
+check_host_deps flock
+mkdir -p "$package_top" || die "Cannot create package build directory: $package_top"
+exec {package_lock_fd}>"$package_top/.build.lock" \
+    || die "Cannot open package lock: $package_top/.build.lock"
+flock -n "$package_lock_fd" \
+    || die "Another build or clean is running for $package ($TARGET)!"
 
 case "$subcommand" in
     build) build_rpm_pkg "$package" "$overwrite" ;;
