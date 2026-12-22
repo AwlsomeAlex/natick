@@ -411,7 +411,10 @@ export TARGET="${target}-linux-musl"
 image_packages=(natick-filesystem natick-base busybox musl libite libuev finit ca-certificates)
 case "$profile" in
     disk)
-        image_packages+=(linux zstd zstd:libzstd xz xz:xz-lzma xz:liblzma openssl:openssl-libs zlib kmod libblkid eudev libcap libmnl iproute2 dhcpcd natick-disk)
+        image_packages+=(linux zstd zstd:libzstd xz xz:xz-lzma xz:liblzma openssl:openssl-libs zlib kmod \
+            util-linux:libblkid util-linux:libuuid util-linux:libmount util-linux \
+            e2fsprogs e2fsprogs:e2fsprogs-libs xfsprogs libinih liburcu \
+            eudev libcap libmnl iproute2 dhcpcd natick-disk)
         ;;
     *)
         die "Unsupported image profile: $profile"

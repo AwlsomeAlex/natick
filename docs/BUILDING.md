@@ -72,11 +72,12 @@ The current packages required to build a runnable disk image are the following:
 ```bash
 arch=<ARCH>
 for pkg in natick-filesystem natick-base \
-        musl linux busybox \
+        musl linux busybox llvm-runtimes \
         pkgconf libite libuev finit \
         zstd xz zlib openssl \
-        ca-certificates kmod libblkid eudev \
+        ca-certificates kmod util-linux eudev \
         libcap libmnl iproute2 dhcpcd \
+        libinih liburcu e2fsprogs xfsprogs \
         natick-disk; do
     ./build.sh build --target "$arch" --package "$pkg"
 done
