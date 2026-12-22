@@ -17,7 +17,7 @@
 %global natick_update_series 2
 
 Name:           linux
-Version:        7.3.9
+Version:        7.3.10
 Release:        1%{?dist}
 Summary:        The Linux kernel
 License:        GPL-2.0-only WITH Linux-syscall-note
@@ -53,6 +53,7 @@ esac
 
 %{linux_make} "$defconfig"
 
+# TODO: A better way at setting kernel compilation options
 scripts/config \
     --set-str DEFAULT_HOSTNAME natickOS \
     --set-str LOCALVERSION "-%{release}.%{_target_cpu}" \
@@ -61,9 +62,18 @@ scripts/config \
     --enable BLK_DEV \
     --enable VIRTIO_MENU \
     --enable VIRTIO_BLK \
-    --enable EXT4_FS \
     --enable DEVTMPFS \
     --enable DEVTMPFS_MOUNT
+
+# Enable EXT4 and XFS filesystem support
+# FIXME: Disabled XFS online repair/scrub (xfsprogs doesn't package these yet)
+scripts/config \
+    --enable EXT4_FS \
+    --enable XFS_FS \
+    --enable XFS_POSIX_ACL \
+    --enable XFS_QUOTA \
+    --disable XFS_ONLINE_SCRUB \
+    --disable XFS_ONLINE_REPAIR
 
 case "%{kbuild_arch}" in
     x86)   scripts/config --enable PCI --enable VIRTIO_PCI --disable NETFILTER_XT_TARGET_TCPMSS ;;
@@ -109,8 +119,9 @@ rmdir "%{buildroot}/lib"
 %{_includedir}/*
 
 %changelog
-* Wed Dec 16 2026 Alexander Barris <alex@awlsome.com> - 7.3.9-1
-- Update to 7.3.9
+* Mon Dec 21 2026 Alexander Barris <alex@awlsome.com> - 7.3.10-1
+- Update to 7.3.10
+- Enable XFS filesystem support
 
 * Sat Nov 28 2026 Alexander Barris <alex@awlsome.com> - 7.3.4-2
 - Export Linux UAPI headers in linux-headers subpackage
