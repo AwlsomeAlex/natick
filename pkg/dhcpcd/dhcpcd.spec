@@ -1,6 +1,6 @@
 Name:           dhcpcd
 Version:        10.5.3
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        DHCP and DHCPv6 client daemon
 License:        BSD-2-Clause
 URL:            https://roy.marples.name/projects/dhcpcd
@@ -14,6 +14,8 @@ BuildRequires:  linux-headers
 BuildRequires:  pkgconfig(libcrypto)
 BuildRequires:  pkgconfig(libudev)
 
+Requires:       natick-base
+
 %description
 Configures network interfaces using DHCP, DHCPv6, and IPv6 Router Advertisements
 
@@ -21,8 +23,11 @@ Configures network interfaces using DHCP, DHCPv6, and IPv6 Router Advertisements
 %autosetup -p1
 
 %build
-# FIXME: --enable-privsep (priviledge separation with dedicated user)
-# TODO: --with-libpcap
+# Keep libpcap disabled: upstream says it lacks a write filter and is
+# vulnerable if the application is exploited (BUILDING.md).
+# Linux PF_PACKET has no outbound filter. The BPF worker retains its raw
+# socket after dropping to dhcpcd; a compromised worker can still transmit
+# raw link-layer frames. Privsep limits this to an unprivileged process.
 %{?natick_cross:CC="$NATICK_CROSS_TOOLS/cc"} \
     sh ./configure \
     %{?natick_cross:--build="%{natick_build}" --host="$NATICK_TARGET"} \
@@ -31,18 +36,22 @@ Configures network interfaces using DHCP, DHCPv6, and IPv6 Router Advertisements
     --mandir=%{_mandir} --runstatedir=%{_rundir} \
     --dbdir=%{_sharedstatedir}/dhcpcd \
     --without-libpcap --with-openssl --with-udev \
-    --disable-privsep
+    --privsepuser=dhcpcd
 
 %make_build
 
 %install
 %make_install
 
+install -d -m 0755 "%{buildroot}/var/empty/dhcpcd"
+
 install -D -m 0644 "%{SOURCE1}" \
     "%{buildroot}%{_sysconfdir}/finit.d/available/dhcpcd.conf"
 
 %files
 %license LICENSE
+%dir /var/empty/dhcpcd
+%dir %{_sharedstatedir}/dhcpcd
 %{_sbindir}/dhcpcd
 %config(noreplace) %{_sysconfdir}/dhcpcd.conf
 %config(noreplace) %{_sysconfdir}/finit.d/available/dhcpcd.conf
@@ -50,12 +59,14 @@ install -D -m 0644 "%{SOURCE1}" \
 %{_libexecdir}/dhcpcd-run-hooks
 %{_libexecdir}/dhcpcd-hooks/
 %{_datadir}/dhcpcd/
-%dir %{_sharedstatedir}/dhcpcd
 %{_mandir}/man5/dhcpcd.conf.5*
 %{_mandir}/man8/dhcpcd.8*
 %{_mandir}/man8/dhcpcd-run-hooks.8*
 
 %changelog
+* Tue Dec 22 2026 Alexander Barris <alex@awlsome.com> - 10.5.3-2
+- Enable privilege separation with the dhcpcd account
+
 * Fri Dec 18 2026 Alexander Barris <alex@awlsome.com> - 10.5.3-1
 - Update to 10.5.3
 - Add dhcpcd finit service

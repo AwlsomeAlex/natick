@@ -1,6 +1,6 @@
 Name:           natick-filesystem
 Version:        0.0.1
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Base filesystem layout for natickOS
 License:        ISC
 URL:            https://github.com/AwlsomeAlex/natick
@@ -17,7 +17,7 @@ install -d -m 0755 \
     "%{buildroot}/proc" "%{buildroot}/run" "%{buildroot}/sys" \
     "%{buildroot}/usr/bin" "%{buildroot}/usr/lib" \
     "%{buildroot}/usr/sbin" "%{buildroot}/usr/share" \
-    "%{buildroot}/var/lib" "%{buildroot}/var/log"
+    "%{buildroot}/var/empty" "%{buildroot}/var/lib" "%{buildroot}/var/log"
 install -d -m 0700 "%{buildroot}/root"
 install -d -m 1777 "%{buildroot}/tmp" "%{buildroot}/var/tmp"
 
@@ -50,10 +50,14 @@ install -D -m 0644 "%{SOURCE0}" "%{buildroot}%{_licensedir}/%{name}/LICENSE"
 %dir /usr/sbin
 %dir /usr/share
 %dir /var
+%dir /var/empty
 %dir /var/lib
 %dir /var/log
 %dir %attr(1777,root,root) /var/tmp
 
 %changelog
+* Tue Dec 22 2026 Alexander Barris <alex@awlsome.com> - 0.0.1-2
+- Create /var/empty for privilege separation chroots
+
 * Sun Nov 22 2026 Alexander Barris <alex@awlsome.com> - 0.0.1-1
 - Package the shared filesystem layout and compatibility symlinks
