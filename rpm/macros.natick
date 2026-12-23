@@ -18,7 +18,7 @@
 # build.sh in cross mode supplies machine files and compiler wrappers
 %natick_meson \
     %{?natick_cross:bash "$NATICK_CROSS_HELPER" meson &&} meson setup build \\\
-        --buildtype=release -Doptimization=2 \\\
+        -Doptimization=2 -Ddebug=false \\\
         --prefix=%{_prefix} \\\
         --bindir=%{_bindir} \\\
         --sbindir=%{_sbindir} \\\
