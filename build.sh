@@ -306,10 +306,91 @@ refresh_build_repo() (
         --pkglist="$pkglist" "$target_dir" || die "Cannot regenerate build repo metadata"
 )
 
+# Check the ABI of regular ELF files in one target RPM.
+audit_rpm_payload() (
+    local rpm=$1 arch=$2 machine loader tmp file magic elf
+    local readelf="$TOOLCHAIN_DIR/bin/llvm-readelf"
+
+    case "$arch" in
+        x86_64)  machine='Advanced Micro Devices X86-64' ;;
+        aarch64) machine='AArch64' ;;
+        *) die "Unsupported RPM audit architecture: $arch" ;;
+    esac
+    loader="/lib/ld-musl-$arch.so.1"
+
+    tmp=$(mktemp -d) || die "Cannot create RPM audit directory"
+    trap 'rm -rf -- "$tmp"' EXIT
+    mkdir -- "$tmp/payload" || die "Cannot create RPM payload directory"
+
+    rpm2cpio "$rpm" | (
+        cd -- "$tmp/payload" || exit 1
+        cpio -idmu --quiet --no-absolute-filenames
+    ) || die "Cannot extract RPM for audit: $rpm"
+
+    find "$tmp/payload" -type f -print0 > "$tmp/files" \
+        || die "Cannot list RPM payload: $rpm"
+
+    while IFS= read -r -d '' file; do
+        local path="/${file#"$tmp/payload/"}"
+
+        # Ensure file can be read and skip non-ELF files
+        magic=$(od -An -tx1 -N4 -- "$file") || die "$rpm: $path: cannot read file"
+        [[ ${magic//[[:space:]]/} == 7f454c46 ]] || continue
+
+        # Grab ELF header, program headers, dynamic entries, and version information
+        elf=$(LC_ALL=C "$readelf" -h -l -d -V "$file") \
+            || die "$rpm: $path: cannot inspect ELF"
+
+        # Match Machine: field to x86-64 or AArch64
+        grep -Eq "^[[:space:]]*Machine:[[:space:]]+$machine[[:space:]]*$" <<< "$elf" \
+            || die "$rpm: $path: expected ELF machine '$machine'"
+
+        # Check if there's an INTERP program header. If one doesn't exist, no loader path to check
+        # (typical for static binaries and most shared libraries)
+        # Also check that the interpreter is natickOS's musl loader path
+        if grep -Eq '^[[:space:]]*INTERP[[:space:]]' <<< "$elf"; then
+            grep -Fq "[Requesting program interpreter: $loader]" <<< "$elf" \
+                || die "$rpm: $path: expected interpreter '$loader'"
+        fi
+
+        # Look for either a NEEDED for libc.so.6 or a GLIBC_* symbol-version requirement
+        if grep -Eq '\(NEEDED\).*\[libc\.so\.6\]|^[[:space:]]*0x[[:xdigit:]]+:[[:space:]]+Name:[[:space:]]+GLIBC_' <<< "$elf"; then
+            die "$rpm: $path: requires glibc"
+        fi
+    done < "$tmp/files"
+)
+
+# Audit the whole batch before moving any binary RPM into RPMS/.
+audit_and_publish_rpms() (
+    local stage=$1 destination=$2 target_arch=$3 rpm arch
+    local -a rpms
+
+    shopt -s nullglob
+    rpms=("$stage"/*/*.rpm)
+    ((${#rpms[@]})) || die "No binary RPMs produced in $stage"
+
+    for rpm in "${rpms[@]}"; do
+        arch=${rpm%/*}
+        arch=${arch##*/}
+        case "$arch" in
+            "$target_arch") audit_rpm_payload "$rpm" "$target_arch" || exit $? ;;
+            noarch) ;;
+            *) die "Unexpected RPM output architecture: $rpm" ;;
+        esac
+    done
+
+    for rpm in "${rpms[@]}"; do
+        arch=${rpm%/*}
+        arch=${arch##*/}
+        mkdir -p -- "$destination/$arch" || die "Cannot create RPM output directory"
+        mv -f -- "$rpm" "$destination/$arch/" || die "Cannot publish RPM: $rpm"
+    done
+)
+
 # Build binary and source RPMs, then refresh the managed repo (if enabled).
 build_rpm_pkg() (
     local name=$1 overwrite=$2 target_arch=${TARGET%%-*}
-    local needs_target_tools=0 rpm_sysroot='' rpm_tools='' build_repo='' managed_repo=0
+    local needs_target_tools=0 rpm_sysroot='' rpm_tools='' rpm_stage='' build_repo='' managed_repo=0
     local -a args=() build_args=() target_requires=()
 
     local recipe_dir="$RECIPE_DIR/$name"
@@ -334,11 +415,15 @@ build_rpm_pkg() (
     echo "[NOTE] RPM build log: $log_file"
     (
         if (( needs_target_tools )); then
-            trap 'rm -rf -- "$rpm_sysroot" "$rpm_tools"' EXIT
+            trap 'rm -rf -- "$rpm_sysroot" "$rpm_tools" "$rpm_stage"' EXIT
             PATH="$TOOLCHAIN_DIR/bin:$PATH" read_rpm_build_requires
             prepare_rpm_sysroot
             prepare_rpm_environment
             export CCACHE_STATSLOG="$rpm_tools/ccache.stats"
+            check_host_deps rpm2cpio cpio
+            rpm_stage=$(mktemp -d "$top/.rpm-audit.XXXXXX") \
+                || die "Cannot create RPM staging directory"
+            build_args+=(--define "_rpmdir $rpm_stage")
         fi
         stage_rpm_sources
         build_status=0
@@ -348,6 +433,9 @@ build_rpm_pkg() (
             ccache --show-log-stats || echo "[WARN] Cannot read ccache build statistics" >&2
         fi
         (( build_status == 0 )) || die "RPM build failed: $name"
+        if (( needs_target_tools )); then
+            audit_and_publish_rpms "$rpm_stage" "$top/RPMS" "$target_arch"
+        fi
         if [[ "$managed_repo" == 1 ]]; then
             refresh_build_repo
         fi
@@ -359,7 +447,7 @@ clean_rpm_pkg() {
     local top="$BUILDROOT/rpm/$TARGET/$1"
 
     echo "[....] Removing RPM build and staging files for $1"
-    rm -rf -- "$top/BUILD" "$top/BUILDROOT" "$top/SOURCES" "$top"/sysroot.* "$top/sysroot" "$top"/cross-tools.* \
+    rm -rf -- "$top/BUILD" "$top/BUILDROOT" "$top/SOURCES" "$top"/sysroot.* "$top/sysroot" "$top"/cross-tools.* "$top"/.rpm-audit.* \
         || die "Cannot clean RPM build: $1"
 }
 
