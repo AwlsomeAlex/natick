@@ -1,0 +1,1 @@
+s/^CONFIG_\(CLEAR\|RESET\)=y$/# CONFIG_\1 is not set/

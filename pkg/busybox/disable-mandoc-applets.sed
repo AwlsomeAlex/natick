@@ -1,0 +1,1 @@
+s/^CONFIG_\(MAN\)=y$/# CONFIG_\1 is not set/

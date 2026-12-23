@@ -5,6 +5,9 @@
 %bcond ip_applets 0
 %bcond util_linux_applets 0
 %bcond e2fsprogs_applets 0
+%bcond ncurses_applets 0
+%bcond vim_applets 0
+%bcond mandoc_applets 0
 
 %global busybox_make %{shrink:
     make ARCH=%{_target_cpu}
@@ -32,6 +35,9 @@ Source3:        disable-xz-applets.sed
 Source4:        disable-ip-applets.sed
 Source5:        disable-util_linux-applets.sed
 Source6:        disable-e2fsprogs-applets.sed
+Source7:        disable-ncurses-applets.sed
+Source8:        disable-vim-applets.sed
+Source9:        disable-mandoc-applets.sed
 Patch0:         0001-tc-guard-obsolete-cbq.patch
 Patch1:         0002-detect-clang-with-compiler-arguments.patch
 
@@ -83,6 +89,18 @@ sed -i -f "%{SOURCE5}" .config
 %if %{without e2fsprogs_applets}
 sed -i -f "%{SOURCE6}" .config
 %endif
+# clear and reset are delivered by ncurses
+%if %{without ncurses_applets}
+sed -i -f "%{SOURCE7}" .config
+%endif
+# vi and xxd are delivered by vim
+%if %{without vim_applets}
+sed -i -f "%{SOURCE8}" .config
+%endif
+# man is delivered by mandoc
+%if %{without mandoc_applets}
+sed -i -f "%{SOURCE9}" .config
+%endif
 
 %{busybox_make} oldconfig
 
@@ -117,6 +135,11 @@ done < applets.list
 /usr/sbin/*
 
 %changelog
+* Tue Dec 22 2026 Alexander Barris <alex@awlsome.com> - 1.38.0-6
+- Disable ncurses (clear, reset) applets by default
+- Disable vim (vi, xxd) applets by default
+- Disable mandoc (man) applets by default
+
 * Mon Dec 21 2026 Alexander Barris <alex@awlsome.com> - 1.38.0-5
 - Disable util-linux (blkid, fsck, uuidgen) applets by default
 - Disable e2fsprogs (chattr, lsattr, mke2fs, mkfs.ext2) applets by default

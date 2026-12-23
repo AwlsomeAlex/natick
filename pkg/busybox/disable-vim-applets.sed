@@ -1,0 +1,1 @@
+s/^CONFIG_\(VI\|XXD\)=y$/# CONFIG_\1 is not set/
