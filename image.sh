@@ -414,7 +414,7 @@ case "$profile" in
         image_packages+=(linux zstd zstd:libzstd xz xz:xz-lzma xz:liblzma openssl:openssl-libs zlib kmod \
             util-linux:libblkid util-linux:libuuid util-linux:libmount util-linux \
             e2fsprogs e2fsprogs:e2fsprogs-libs xfsprogs libinih liburcu \
-            eudev libcap libmnl iproute2 dhcpcd natick-disk)
+            eudev libcap libmnl iproute2 dhcpcd ncurses ncurses:ncurses-libs mandoc vim natick-disk)
         ;;
     *)
         die "Unsupported image profile: $profile"

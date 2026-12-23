@@ -74,10 +74,11 @@ arch=<ARCH>
 for pkg in natick-filesystem natick-base \
         musl linux busybox llvm-runtimes \
         pkgconf libite libuev finit \
-        zstd xz zlib openssl \
+        zstd xz zlib openssl ncurses \
         ca-certificates kmod util-linux eudev \
         libcap libmnl iproute2 dhcpcd \
         libinih liburcu e2fsprogs xfsprogs \
+        mandoc vim \
         natick-disk; do
     ./build.sh build --target "$arch" --package "$pkg"
 done
